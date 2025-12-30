@@ -1,13 +1,10 @@
 class Direction {
 
-    static NORTH = new Direction("north");
-    static SOUTH = new Direction("south");
-    static RIGHT = new Direction("right");
-    static LEFT = new Direction("left");
-
-    constructor(name) {
-        this.name = name;
-    }
+    static NORTH = "NORTH";
+    static SOUTH = "SOUTH";
+    static RIGHT = "RIGHT";
+    static LEFT = "LEFT";
+    
 }
 
 export {Direction};

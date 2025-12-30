@@ -6,7 +6,8 @@
       "script": "0.1.4"
     },
     "scripts": {
-      "prepare": "./script.js"
+      "prepare": "node script.js"
     },
+
     "main": "./script.js"
   }

@@ -1,13 +1,9 @@
 // @serdarselcuk
+import { Direction } from "./Direction.js";
 
 const EMPTY = "ffffff";
 const BOUNCE = 'circle bouncingBall';
 const NON_BOUNCE = 'circle';
-const NORTH = "NORTH";
-const SOUTH = "SOUTH";
-const RIGHT = "RIGHT";
-const LEFT = "LEFT";
-// const HIGHLIGHTING_COUNT = 3;
 const SELECTED_SHADOW =  "inset 0 -5px 15px rgba(255,255,255,0.9), inset -20px -10px 40px rgba(34, 32, 32, 0.4), 0 0 1px #000";
 const UN_SELECTED_SHADOW = 	"inset 0 -5px 15px rgba(255,255,255,0.4), inset -20px -10px 40px rgba(33, 31, 31, 0.5), 0 0 1px #000";
 const NOT_EXISTING = "inset 0 0px 0px rgba(255,255,255,0.0), inset -20px -10px 40px rgba(0, 0, 0, 0.0), 0 0 0px #000";	
@@ -21,18 +17,15 @@ var selectedBallColor = EMPTY;
 var trackedIdMap = new Map();
 var ftrBalls = [];
 
-// animation: bounce 0.5s;
-// animation-direction: alternate;
-// animation-iteration-count: infinite;
 document.addEventListener("click",clickElement());
 
-function restart(){
-	location.reload();
-	gameStart();	
-}
+// function restart(){
+// 	location.reload();
+// 	gameStart();	
+// }
 
 function gameStart(){
-	// location.replace("https://www.google.com/")
+	
 	let array =document.getElementsByClassName("circle");
 	for (const key in array) {
 		console.log(key," ",array[key]);
@@ -43,7 +36,11 @@ function gameStart(){
 	console.log("emptySquares->",MAP_OF_EMPTY_SQUARES);
 	setFutureBalls()
 	sendRandomBall(3);
+
 }
+
+window.gameStart = gameStart;
+//this part of code is not in browser why? 
 
 function clickElement() {
 	window.onclick = currentClickedElement =>{
@@ -118,21 +115,21 @@ function setDirection(startId, targetId){
 	let toH=  getHorizontalNum(getNumFromElementId(targetId));
 	// horizontal nums will show vertical direction and the change on vertical nums 
 	// will show horizontal direction 
-	let array =[verticalDirection(fromH,toH),horizontalDirection(fromV, toV)];
+	let array =[verticalDirection(fromH,toH), horizontalDirection(fromV, toV)];
 	let first = Math.abs(fromH-toH)>Math.abs(fromV-toV)?1:0;
 	let second = first==1?0:1;
 	return  new Set([array[first],array[second]]);
 }
 
 function verticalDirection(from,to){
-	if(from>to) return NORTH;
-	else if(to>from) return SOUTH;
+	if(from>to) return Direction.NORTH;
+	else if(to>from) return Direction.SOUTH;
 	else return null;
 }
 
 function horizontalDirection(from,to){
-	if(from>to) return LEFT;
-	else if(to>from) return RIGHT;
+	if(from>to) return Direction.LEFT;
+	else if(to>from) return Direction.RIGHT;
 	else return null;
 }
 
@@ -183,7 +180,7 @@ function sendRandomBall(a){
 		for (let index = 0; index < a; index++) {
 			let emptyBallPosition = getRandomEmptySquareElement();
 			if(emptyBallPosition==null) {
-				endgame();
+				endGame();
 				break;
 			}
 			createBall(emptyBallPosition,
@@ -227,31 +224,22 @@ function removeBall(id){
 
 function trackRoadToTarget(id,targetid){
 	let direction = setDirection(id,targetid);
-	let remainingDirectionsList = new Array(SOUTH,NORTH,LEFT,RIGHT).filter(obj=>!direction.has(obj));
+	let remainingDirectionsList = new Array(Direction.SOUTH,Direction.NORTH,Direction.LEFT,Direction.RIGHT).filter(obj=>!direction.has(obj));
 
-	for (directTo of direction) {
-		if(directTo!=null){
-			if(targetid == goForDirection(id,targetid,directTo)) return targetid;
+	for (let directTo of direction) {
+		if(directTo != null){
+			if(targetid == goForDirection(id, targetid, directTo)) return targetid;
 		}
 	}
 
-	for (directTo of remainingDirectionsList) {
+	for (let directTo of remainingDirectionsList) {
 		if(targetid == goForDirection(id,targetid,directTo)) return targetid;
 	}
 	return null;
 }
 
 function goForDirection(id, targetid, direction){
-	let nextPointId ;
-	if(direction==NORTH) {
-		nextPointId = checkUpperIsEmpty(id);
-	}else if (direction==SOUTH) {
-		nextPointId = checkLowerIsEmpty(id);
-	}else if (direction==LEFT) {
-		nextPointId = checkLeftIsEmpty(id);
-	}else if (direction==RIGHT) {
-		nextPointId = checkRightIsEmpty(id);
-	}
+	let nextPointId = checkNeighborIsEmpty(id, direction);
 	return targetWay(nextPointId,id,targetid);
 }
 
@@ -268,8 +256,8 @@ function targetWay(nextStepId,currentStepId,targetid){
 
 function saveIfNegbourIsNotTrackedBefore(id, beforeId){
 	let trackeBeforeId = null;
-	let directionsList = new Array(SOUTH,NORTH,LEFT,RIGHT);
-	for (direction of directionsList) {
+	let directionsList = new Array(Direction.SOUTH,Direction.NORTH,Direction.LEFT,Direction.RIGHT);
+	for (let direction of directionsList) {
 		trackeBeforeId = getNeigbourId(direction,id);
 		if(trackeBeforeId != beforeId && trackedIdMap.get(trackeBeforeId)!=null){
 			
@@ -280,36 +268,12 @@ function saveIfNegbourIsNotTrackedBefore(id, beforeId){
 	return true;
 }
 
-function checkUpperIsEmpty(id){
-	let elementId =getNeigbourId(NORTH,id);
+function checkNeighborIsEmpty(id, direction){
+	let elementId = getNeigbourId(direction, id);
 	if(MAP_OF_EMPTY_SQUARES.get(elementId)!=null){
 		return elementId;
 	}
-	return null;	
-}
-
-function checkLowerIsEmpty(id){
-	let elementId =getNeigbourId(SOUTH,id);
-	if(MAP_OF_EMPTY_SQUARES.get(elementId)!=null){
-		return elementId;
-	}
-	return null;  
-}
-
-function checkRightIsEmpty(id){
-	let elementId =getNeigbourId(RIGHT,id);
-	if(MAP_OF_EMPTY_SQUARES.get(elementId)!=null){
-		return elementId;
-	}
-	return null;  
-}
-
-function checkLeftIsEmpty(id){
-	let elementId =getNeigbourId(LEFT,id);
-	if(MAP_OF_EMPTY_SQUARES.get(elementId)!=null){
-		return elementId;
-	}
-	return null;;  
+	return null;
 }
 
 function getNumFromElementId(id){
@@ -320,19 +284,19 @@ function getNeigbourId(direction, id){
 	let horizontalId = getHorizontalNum(getNumFromElementId(id));
 	let verticalId= getVerticalNum(getNumFromElementId(id));
 	switch(direction){
-		case NORTH:
+		case Direction.NORTH:
 			if(horizontalId<2) return null;
 			horizontalId--; 
 			break;
-		case SOUTH:
+		case Direction.SOUTH:
 			if(horizontalId>8) return null;
 			horizontalId++; 
 			break;
-		case RIGHT:
+		case Direction.RIGHT:
 			if(verticalId >8) return null;
 			verticalId++;
 			break;
-		case LEFT:
+		case Direction.LEFT:
 			if(verticalId<2) return null;
 			verticalId--;
 			break;
@@ -384,9 +348,9 @@ function getElementColor(element){
 	return element.style.backgroundColor;
 }
 
-function getElementId(e){
-	return e.id;
-}
+// function getElementId(e){
+// 	return e.id;
+// }
 
 function getBallElement(id){
 	return document.getElementById(id);
@@ -408,29 +372,16 @@ function plainCheck(){
 }
 
 function destroyableBallList(elementid,elementList){
-	if (elementList.length>0) {
-		if(MAP_OF_EMPTY_SQUARES.get(elementid)==null){
-			if(getElementColor(MAP_BALLS_ON_BOARD.get(elementid))==getElementColor(elementList[0])){
-				elementList.push(MAP_BALLS_ON_BOARD.get(elementid));
-			}else{
-				elementList = [];
-				elementList.push(MAP_BALLS_ON_BOARD.get(elementid));
-			}
+	const currentBall = MAP_BALLS_ON_BOARD.get(elementid);
+	if (!currentBall) return [];
 
-		}else{
-			elementList = [];
-		}
-		if (elementList.length>4) { 
-			elementList.forEach(element=>
-				listOfBallsWillBeDestroyed.add(element.id));
-		}
+	if (elementList.length > 0 && getElementColor(elementList[0]) !== getElementColor(currentBall)) {
+		elementList = [];
+	}
+	elementList.push(currentBall);
 
-	}else{
-		if(MAP_OF_EMPTY_SQUARES.get(elementid)== null){
-			elementList.push(MAP_BALLS_ON_BOARD.get(elementid))
-		}else{
-			// console.log("checked to destroy: empty square-"+elementid);
-		}
+	if (elementList.length > 4) {
+		elementList.forEach(element => listOfBallsWillBeDestroyed.add(element.id));
 	}
 	return elementList;
 }
@@ -465,12 +416,12 @@ function crosslineCheck(){
 	
 }
 
-function createBallToNull(e){
-    if(trackedIdMap.get(e)==null){
-        return null;}
-    createBall(e,"red");
-    createBallToNull(trackedIdMap.get(e));
-}
+// function createBallToNull(e){
+//     if(trackedIdMap.get(e)==null){
+//         return null;}
+//     createBall(e,"red");
+//     createBallToNull(trackedIdMap.get(e));
+// }
 
 function changeBallColor(id,color){
 	let element = getBallElement(id);
@@ -478,35 +429,35 @@ function changeBallColor(id,color){
 	console.log("color changed to ",color,"for",id);
 }
 
-function highlightBall(elementId){
-	let i = 1000;
-	//  HIGHLIGHTING_COUNT;
-	let originalColor=getElementColor(getBallElement(elementId)); 
-	let num =   parseInt(originalColor.substring(originalColor.indexOf('(')+1,originalColor.indexOf(',')));
+// function highlightBall(elementId){
+// 	let i = 1000;
+// 	//  HIGHLIGHTING_COUNT;
+// 	let originalColor=getElementColor(getBallElement(elementId)); 
+// 	let num =   parseInt(originalColor.substring(originalColor.indexOf('(')+1,originalColor.indexOf(',')));
 	
-	// wait(2000);
-	while(i-->0){
-		let num1 = num++;
-		let color = originalColor
-				.substring(0,originalColor.indexOf('(')+1)
-				+num1
-				+originalColor.substring(originalColor.indexOf(','));
-		changeBallColor(elementId,color);
-		// changeBallColor(elementId,originalColor);
-		console.log(originalColor,"color higligted to",color );
-	}
-}
+// 	// wait(2000);
+// 	while(i-->0){
+// 		let num1 = num++;
+// 		let color = originalColor
+// 				.substring(0,originalColor.indexOf('(')+1)
+// 				+num1
+// 				+originalColor.substring(originalColor.indexOf(','));
+// 		changeBallColor(elementId,color);
+// 		// changeBallColor(elementId,originalColor);
+// 		console.log(originalColor,"color higligted to",color );
+// 	}
+// }
 
-function wait(timeout) {
-	var 	counter= 0
-		, 	start = new Date().getTime()
-		, 	end = 0;
-		console.log("waiting for ", timeout);
-	while (counter < timeout) {
-		end = new Date().getTime();
-		counter = end - start;
-	}
-}
+// function wait(timeout) {
+// 	var 	counter= 0
+// 		, 	start = new Date().getTime()
+// 		, 	end = 0;
+// 		console.log("waiting for ", timeout);
+// 	while (counter < timeout) {
+// 		end = new Date().getTime();
+// 		counter = end - start;
+// 	}
+// }
 
 function endGame(){
 	let headerElement = document.getElementById("headerBox");
@@ -515,4 +466,3 @@ function endGame(){
 }
 
 // not finding the shortest way 
-
