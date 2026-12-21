@@ -1,468 +1,244 @@
-// @serdarselcuk
-import { Direction } from "./Direction.js";
+// Ball Game — @serdarselcuk
+// Move a ball to any empty square it can reach through empty squares.
+// Line up 5+ balls of the same color (row, column, or diagonal) to clear them.
 
-const EMPTY = "ffffff";
-const BOUNCE = 'circle bouncingBall';
-const NON_BOUNCE = 'circle';
-const SELECTED_SHADOW =  "inset 0 -5px 15px rgba(255,255,255,0.9), inset -20px -10px 40px rgba(34, 32, 32, 0.4), 0 0 1px #000";
-const UN_SELECTED_SHADOW = 	"inset 0 -5px 15px rgba(255,255,255,0.4), inset -20px -10px 40px rgba(33, 31, 31, 0.5), 0 0 1px #000";
-const NOT_EXISTING = "inset 0 0px 0px rgba(255,255,255,0.0), inset -20px -10px 40px rgba(0, 0, 0, 0.0), 0 0 0px #000";	
-const COLOR_LIST =  [ "7F6C6C","FFFFCC","CCFFFF","b8ffb8","CCCCFF","ffc4e1"	];
-const MAP_BALLS_ON_BOARD = new Map();
-const MAP_OF_EMPTY_SQUARES = new Map();
-var score = 0;
-var listOfBallsWillBeDestroyed = new Set();
-var selectedBallElement = null;
-var selectedBallColor = EMPTY;
-var trackedIdMap = new Map();
-var ftrBalls = [];
+const SIZE = 9;
+const LINE_LENGTH = 5;
+const BALLS_PER_TURN = 3;
+// Hex colors must include the leading '#', otherwise browsers ignore them.
+const COLOR_LIST = ["#7F6C6C", "#E8D44D", "#4DC3E8", "#58C96B", "#8B7FE8", "#E87FB0"];
 
-document.addEventListener("click",clickElement());
+const boardElement = document.getElementById("gameBoard");
+const futureElement = document.getElementById("futureBalls");
+const scoreElement = document.getElementById("scoreBoard");
+const statusElement = document.getElementById("status");
+const headerElement = document.getElementById("headerBox");
+const titleElement = document.getElementById("gameTitle");
+const restartButton = document.getElementById("startButton");
 
-// function restart(){
-// 	location.reload();
-// 	gameStart();	
-// }
+let board = [];        // board[row][col] = color string | null
+let futureBalls = [];  // colors of the next balls to spawn
+let selected = null;   // { row, col } | null
+let score = 0;
+let gameOver = false;
 
-function gameStart(){
-	
-	let array =document.getElementsByClassName("circle");
-	for (const key in array) {
-		console.log(key," ",array[key]);
-		if(array[key].id!=null){
-			MAP_OF_EMPTY_SQUARES.set(array[key].id,array[key]);
-		}
-	}
-	console.log("emptySquares->",MAP_OF_EMPTY_SQUARES);
-	setFutureBalls()
-	sendRandomBall(3);
-
+function randomColor() {
+  return COLOR_LIST[Math.floor(Math.random() * COLOR_LIST.length)];
 }
 
+function emptyCells() {
+  const cells = [];
+  for (let row = 0; row < SIZE; row++) {
+    for (let col = 0; col < SIZE; col++) {
+      if (board[row][col] === null) cells.push({ row, col });
+    }
+  }
+  return cells;
+}
+
+// Spawn the queued "next" balls on random empty squares, then queue new ones.
+// Returns false when the board is full.
+function spawnBalls(count) {
+  for (let i = 0; i < count; i++) {
+    const empties = emptyCells();
+    if (empties.length === 0) return false;
+    const cell = empties[Math.floor(Math.random() * empties.length)];
+    board[cell.row][cell.col] = futureBalls.shift();
+    futureBalls.push(randomColor());
+  }
+  return emptyCells().length > 0;
+}
+
+// Breadth-first search: can the ball travel through empty squares to the target?
+function canReach(from, to) {
+  const key = (row, col) => row * SIZE + col;
+  const visited = new Set([key(from.row, from.col)]);
+  const queue = [from];
+  const directions = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (current.row === to.row && current.col === to.col) return true;
+    for (const [dr, dc] of directions) {
+      const row = current.row + dr;
+      const col = current.col + dc;
+      if (row < 0 || row >= SIZE || col < 0 || col >= SIZE) continue;
+      if (visited.has(key(row, col))) continue;
+      if (board[row][col] !== null) continue;
+      visited.add(key(row, col));
+      queue.push({ row, col });
+    }
+  }
+  return false;
+}
+
+// Find every run of LINE_LENGTH+ same-colored balls and remove them.
+// Returns how many balls were removed.
+function removeCompletedLines() {
+  const toRemove = new Set();
+  const directions = [[0, 1], [1, 0], [1, 1], [1, -1]];
+
+  for (let row = 0; row < SIZE; row++) {
+    for (let col = 0; col < SIZE; col++) {
+      const color = board[row][col];
+      if (color === null) continue;
+      for (const [dr, dc] of directions) {
+        // Only measure a run from its first cell.
+        const prevRow = row - dr;
+        const prevCol = col - dc;
+        if (
+          prevRow >= 0 && prevRow < SIZE && prevCol >= 0 && prevCol < SIZE &&
+          board[prevRow][prevCol] === color
+        ) continue;
+
+        const run = [];
+        let r = row;
+        let c = col;
+        while (r >= 0 && r < SIZE && c >= 0 && c < SIZE && board[r][c] === color) {
+          run.push([r, c]);
+          r += dr;
+          c += dc;
+        }
+        if (run.length >= LINE_LENGTH) {
+          run.forEach(([rr, cc]) => toRemove.add(rr * SIZE + cc));
+        }
+      }
+    }
+  }
+
+  toRemove.forEach((k) => {
+    board[Math.floor(k / SIZE)][k % SIZE] = null;
+  });
+  return toRemove.size;
+}
+
+function calculateScore(ballCount) {
+  if (ballCount < LINE_LENGTH) return 0;
+  let points = 50;
+  for (let extra = ballCount - LINE_LENGTH; extra > 0; extra--) {
+    points += 10 * extra;
+  }
+  return points;
+}
+
+function render() {
+  boardElement.innerHTML = "";
+  for (let row = 0; row < SIZE; row++) {
+    for (let col = 0; col < SIZE; col++) {
+      const square = document.createElement("button");
+      square.type = "button";
+      square.className = "square";
+      square.id = `sq${row + 1}${col + 1}`;
+      square.setAttribute("role", "gridcell");
+      square.setAttribute(
+        "aria-label",
+        board[row][col] ? `Ball at row ${row + 1}, column ${col + 1}` : `Empty square row ${row + 1}, column ${col + 1}`
+      );
+
+      const circle = document.createElement("div");
+      circle.className = "circle";
+      circle.id = `c${row + 1}${col + 1}`;
+      if (board[row][col] !== null) {
+        circle.classList.add("ball");
+        circle.style.backgroundColor = board[row][col];
+        if (selected && selected.row === row && selected.col === col) {
+          circle.classList.add("selected");
+        }
+      }
+      square.appendChild(circle);
+      square.addEventListener("click", () => onSquareClick(row, col));
+      boardElement.appendChild(square);
+    }
+  }
+
+  futureElement.innerHTML = "";
+  futureBalls.forEach((color, index) => {
+    const circle = document.createElement("div");
+    circle.className = "circlef ball";
+    circle.id = `fb10${index + 1}`;
+    circle.style.backgroundColor = color;
+    futureElement.appendChild(circle);
+  });
+
+  scoreElement.textContent = String(score);
+}
+
+function setStatus(message) {
+  statusElement.textContent = message;
+}
+
+function endGame() {
+  gameOver = true;
+  selected = null;
+  headerElement.classList.add("gameOver");
+  titleElement.textContent = "Game Over";
+  setStatus(`No empty squares left. Final score: ${score}. Tap Restart to play again.`);
+  render();
+}
+
+function onSquareClick(row, col) {
+  if (gameOver) return;
+  setStatus("");
+
+  if (board[row][col] !== null) {
+    // Select (or switch selection to) this ball. Tapping it again deselects.
+    if (selected && selected.row === row && selected.col === col) {
+      selected = null;
+    } else {
+      selected = { row, col };
+    }
+    render();
+    return;
+  }
+
+  if (!selected) return;
+
+  if (!canReach(selected, { row, col })) {
+    setStatus("No path to that square — the way is blocked.");
+    return;
+  }
+
+  board[row][col] = board[selected.row][selected.col];
+  board[selected.row][selected.col] = null;
+  selected = null;
+
+  const removed = removeCompletedLines();
+  if (removed > 0) {
+    score += calculateScore(removed);
+    render();
+    return;
+  }
+
+  const hasRoom = spawnBalls(BALLS_PER_TURN);
+  const removedAfterSpawn = removeCompletedLines();
+  if (removedAfterSpawn > 0) score += calculateScore(removedAfterSpawn);
+
+  if (!hasRoom && emptyCells().length === 0) {
+    endGame();
+    return;
+  }
+  render();
+}
+
+function gameStart() {
+  board = Array.from({ length: SIZE }, () => Array(SIZE).fill(null));
+  futureBalls = [randomColor(), randomColor(), randomColor()];
+  selected = null;
+  score = 0;
+  gameOver = false;
+  headerElement.classList.remove("gameOver");
+  titleElement.textContent = "Ball Game";
+  setStatus("");
+  spawnBalls(BALLS_PER_TURN);
+  render();
+}
+
+function restart() {
+  gameStart();
+}
+
+restartButton.addEventListener("click", restart);
 window.gameStart = gameStart;
-//this part of code is not in browser why? 
+window.restart = restart;
 
-function clickElement() {
-	window.onclick = currentClickedElement =>{
-		let clickedElementId = currentClickedElement.target.id;
-		
-		console.log("Clicked->"+clickedElementId);
-		if(currentClickedElement.target.className == "circle"){
-			console.log("className is circle");
-			if(selectedBallElement == null){
-				console.log("selected ball is null");
-				if(MAP_BALLS_ON_BOARD.get(clickedElementId)!=null){
-					console.log("ball is in balls board");
-					selectBall(currentClickedElement);
-					console.log("ball selection done!");
-				}else if(MAP_OF_EMPTY_SQUARES.get(clickedElementId)){
-					console.log("square is empty");
-					console.log("don't do anything");
-				}else{
-					console.log("clicked element is not in memory");
-				}
-			}else if(selectedBallElement != null){
-				let selectedBallElementId = selectedBallElement.target.id;
-				console.log("selected ball is not null");
-				if(MAP_BALLS_ON_BOARD.get(clickedElementId)!=null){
-					console.log("ball is in balls board");
-					deselectBall(selectedBallElement)
-					selectBall(currentClickedElement);
-					console.log("new ball selected");
-				}else if(MAP_OF_EMPTY_SQUARES.get(clickedElementId)){
-					console.log("square is empty, move action starting",selectedBallElementId," ",clickedElementId);
-					moveBall(clickedElementId);
-				}else{
-					console.log("clicked element is not in memory",clickedElementId);
-				}
-			}
-		}else{
-			console.log("element class name is: ",currentClickedElement.target.className );
-		}
-	}
-}
-
-function moveBall(targetElementId){
-	let selectedBallElementId = selectedBallElement.target.id;
-	if(trackRoadToTarget(selectedBallElementId,targetElementId)!= null){
-		createBall(targetElementId,selectedBallColor);
-		removeBall(selectedBallElementId);
-		console.log("ball moved successfully:",selectedBallElementId," to ",targetElementId);
-		if(MAP_OF_EMPTY_SQUARES.size>2){
-			sendRandomBall(3);
-		}else{
-			endGame();
-		}
-	}else{
-		console.log("there is no way!",selectedBallElementId +"->"+ targetElementId,"\n",trackedIdMap);
-	}
-	
-	trackedIdMap = new Map();
-}
-
-function getVerticalNum(num){
-	return (num%10);
-}
-
-function getHorizontalNum(num){
-	return (num-(num%10))/10;
-}
-
-function setDirection(startId, targetId){
-	let fromV =  getVerticalNum(getNumFromElementId(startId));
-	let fromH =  getHorizontalNum(getNumFromElementId(startId));
-	let toV =  getVerticalNum(getNumFromElementId(targetId));
-	let toH=  getHorizontalNum(getNumFromElementId(targetId));
-	// horizontal nums will show vertical direction and the change on vertical nums 
-	// will show horizontal direction 
-	let array =[verticalDirection(fromH,toH), horizontalDirection(fromV, toV)];
-	let first = Math.abs(fromH-toH)>Math.abs(fromV-toV)?1:0;
-	let second = first==1?0:1;
-	return  new Set([array[first],array[second]]);
-}
-
-function verticalDirection(from,to){
-	if(from>to) return Direction.NORTH;
-	else if(to>from) return Direction.SOUTH;
-	else return null;
-}
-
-function horizontalDirection(from,to){
-	if(from>to) return Direction.LEFT;
-	else if(to>from) return Direction.RIGHT;
-	else return null;
-}
-
-function deselectBall(e){
-	e.target.className =NON_BOUNCE;
-	e.target.style.boxShadow = UN_SELECTED_SHADOW;
-	selectedBallElement = null;
-	console.log("ball deselected",e.target.id);
-}
-
-function selectBall(e){
-	e.target.className =BOUNCE;
-	selectedBallColor = e.target.style.backgroundColor;
-	e.target.style.boxShadow = SELECTED_SHADOW;
-	selectedBallElement = e;
-	console.log("ball selected",e.target.id);
-	e.target.className = 'circle bouncingBall';
-}
-
-function getRandomColor(){
-	return COLOR_LIST[getRandomInt(6)];
-}
-
-function setFutureBalls(){
-	for (let index = 1; index <= 3; index++) {
-		ftrBalls.push(getRandomColor());
-	}
-	showFutureBalls();
-}
-
-function showFutureBalls(){
-	for (let index = 0; index < 3; index++) {
-		if (Object.hasOwnProperty.call(ftrBalls, index)) {
-			createBall('fb10'+(index+1), ftrBalls[index]);
-		}else{
-			throw new Error('future ball pool is empty');
-		}
-	}
-}
-
-function switchFutureBalls(color){
-	ftrBalls.push(color);
-	return ftrBalls.shift();
-}
-
-function sendRandomBall(a){
-	if(!removeCompletedSeries()){
-		for (let index = 0; index < a; index++) {
-			let emptyBallPosition = getRandomEmptySquareElement();
-			if(emptyBallPosition==null) {
-				endGame();
-				break;
-			}
-			createBall(emptyBallPosition,
-				switchFutureBalls(getRandomColor()));
-		}
-		showFutureBalls();
-		removeCompletedSeries();
-	}
-}
-
-function getRandomEmptySquareElement(){
-	let a = Array.from(MAP_OF_EMPTY_SQUARES);
-	return a[getRandomInt(MAP_OF_EMPTY_SQUARES.size)][0];
-}
-
-function getRandomInt(max) {
-	return Math.floor(Math.random() * max);
-}
-
-function createBall(id,color){
-	let element = getBallElement(id);
-	element.style.backgroundColor = color;
-	element.style.boxShadow = UN_SELECTED_SHADOW;
-	selectedBallElement = null;
-	MAP_BALLS_ON_BOARD.set(id,element);
-	MAP_OF_EMPTY_SQUARES.delete(id);
-	console.log("ball created");
-}
-
-
-function removeBall(id){
-	let element = getBallElement(id);
-	element.className = NON_BOUNCE;
-	element.style.boxShadow = NOT_EXISTING;
-	element.style.backgroundColor = EMPTY;
-	MAP_OF_EMPTY_SQUARES.set(id,element);
-	MAP_BALLS_ON_BOARD.delete(id);
-
-	console.log("ball removed");
-}
-
-function trackRoadToTarget(id,targetid){
-	let direction = setDirection(id,targetid);
-	let remainingDirectionsList = new Array(Direction.SOUTH,Direction.NORTH,Direction.LEFT,Direction.RIGHT).filter(obj=>!direction.has(obj));
-
-	for (let directTo of direction) {
-		if(directTo != null){
-			if(targetid == goForDirection(id, targetid, directTo)) return targetid;
-		}
-	}
-
-	for (let directTo of remainingDirectionsList) {
-		if(targetid == goForDirection(id,targetid,directTo)) return targetid;
-	}
-	return null;
-}
-
-function goForDirection(id, targetid, direction){
-	let nextPointId = checkNeighborIsEmpty(id, direction);
-	return targetWay(nextPointId,id,targetid);
-}
-
-function targetWay(nextStepId,currentStepId,targetid){
-	if(nextStepId != null && trackedIdMap.get(nextStepId)==null){
-		if(saveIfNegbourIsNotTrackedBefore(nextStepId,currentStepId)) trackedIdMap.set(nextStepId,currentStepId);
-			if(targetid==nextStepId){
-				return nextStepId;
-			}
-		return trackRoadToTarget(nextStepId, targetid);
-	}
-	return null;
-}
-
-function saveIfNegbourIsNotTrackedBefore(id, beforeId){
-	let trackeBeforeId = null;
-	let directionsList = new Array(Direction.SOUTH,Direction.NORTH,Direction.LEFT,Direction.RIGHT);
-	for (let direction of directionsList) {
-		trackeBeforeId = getNeigbourId(direction,id);
-		if(trackeBeforeId != beforeId && trackedIdMap.get(trackeBeforeId)!=null){
-			
-			trackedIdMap.set(id,trackeBeforeId);
-			return false;
-		}
-	}
-	return true;
-}
-
-function checkNeighborIsEmpty(id, direction){
-	let elementId = getNeigbourId(direction, id);
-	if(MAP_OF_EMPTY_SQUARES.get(elementId)!=null){
-		return elementId;
-	}
-	return null;
-}
-
-function getNumFromElementId(id){
-	return parseInt(id.substring(1));
-}
-
-function getNeigbourId(direction, id){
-	let horizontalId = getHorizontalNum(getNumFromElementId(id));
-	let verticalId= getVerticalNum(getNumFromElementId(id));
-	switch(direction){
-		case Direction.NORTH:
-			if(horizontalId<2) return null;
-			horizontalId--; 
-			break;
-		case Direction.SOUTH:
-			if(horizontalId>8) return null;
-			horizontalId++; 
-			break;
-		case Direction.RIGHT:
-			if(verticalId >8) return null;
-			verticalId++;
-			break;
-		case Direction.LEFT:
-			if(verticalId<2) return null;
-			verticalId--;
-			break;
-		default:
-			throw new Error("Direction Error","Direction Not Found: "+direction);
-	}
-	return createElementId(horizontalId,verticalId);
-}
-
-// will return true if any ball deleted
-function removeCompletedSeries(){
-	plainCheck();
-	crosslineCheck();
-	let removedCount = 0;
-	listOfBallsWillBeDestroyed.forEach(p=>
-		{
-			removeBall(p);
-			removedCount++;
-		}
-	);
-	listOfBallsWillBeDestroyed.clear();
-	updateScore(removedCount);
-	return removedCount>0;
-}
-
-function calculateScore(ballCount){
-	let point;
-	if(ballCount==5) point =  ballCount*10;
-	else if(ballCount<5) point =  0;
-	else{
-		point = 50;
-		let dif = ballCount-5;
-		while(dif>0){
-			point += (10*dif--);
-		}
-	}
-	return point;
-}
-
-function updateScore (ballCount){
-	let point = calculateScore(ballCount);
-	let scoreElement = document.getElementsByClassName("SkoreBoard")[0];
-	scoreElement.innerText = (score+=(point));
-	scoreElement.style.height =( score/100);
-	scoreElement.style.top = -(score/100);
-}
-
-function getElementColor(element){
-	return element.style.backgroundColor;
-}
-
-// function getElementId(e){
-// 	return e.id;
-// }
-
-function getBallElement(id){
-	return document.getElementById(id);
-}
-
-function plainCheck(){
-	
-	for (let x = 1; x < 10; x++) {
-		let horizontal = [];
-		let vertical = []
-		for (let y = 1; y < 10; y++) {
-			let elementid1 = createElementId(x,y);
-			let elementid2 = createElementId(y,x);
-			horizontal = destroyableBallList(elementid1,horizontal);
-			vertical = destroyableBallList(elementid2,vertical);
-		}		
-	}
-
-}
-
-function destroyableBallList(elementid,elementList){
-	const currentBall = MAP_BALLS_ON_BOARD.get(elementid);
-	if (!currentBall) return [];
-
-	if (elementList.length > 0 && getElementColor(elementList[0]) !== getElementColor(currentBall)) {
-		elementList = [];
-	}
-	elementList.push(currentBall);
-
-	if (elementList.length > 4) {
-		elementList.forEach(element => listOfBallsWillBeDestroyed.add(element.id));
-	}
-	return elementList;
-}
-
-function createElementId(a,b){
-	return "c"+a+b;
-}
-
-function crosslineCheck(){
-
-	for (let constant = 0; constant <5; constant++) {
-		let a = [];
-		let b = [];
-		let c = [];
-		let d = [];
-		let y = 0;
-		let y1 = 0;
-		let y2 =0;
-		let x2 = 0;
-		for (let x = 1; x < 10 && y+1 <10; x++ ) {
-			y = constant + x;
-			y1 = 10-constant - x;
-			x2 = 10 -x;
-			y2= constant+x
-			a= destroyableBallList(createElementId(y,x),a);
-			b= destroyableBallList(createElementId(y1,x),b);
-			c= destroyableBallList(createElementId(x,y),c);
-			d= destroyableBallList(createElementId(x2,y2),d);
-		}
-			
-	}
-	
-}
-
-// function createBallToNull(e){
-//     if(trackedIdMap.get(e)==null){
-//         return null;}
-//     createBall(e,"red");
-//     createBallToNull(trackedIdMap.get(e));
-// }
-
-function changeBallColor(id,color){
-	let element = getBallElement(id);
-	element.style.backgroundColor = color;
-	console.log("color changed to ",color,"for",id);
-}
-
-// function highlightBall(elementId){
-// 	let i = 1000;
-// 	//  HIGHLIGHTING_COUNT;
-// 	let originalColor=getElementColor(getBallElement(elementId)); 
-// 	let num =   parseInt(originalColor.substring(originalColor.indexOf('(')+1,originalColor.indexOf(',')));
-	
-// 	// wait(2000);
-// 	while(i-->0){
-// 		let num1 = num++;
-// 		let color = originalColor
-// 				.substring(0,originalColor.indexOf('(')+1)
-// 				+num1
-// 				+originalColor.substring(originalColor.indexOf(','));
-// 		changeBallColor(elementId,color);
-// 		// changeBallColor(elementId,originalColor);
-// 		console.log(originalColor,"color higligted to",color );
-// 	}
-// }
-
-// function wait(timeout) {
-// 	var 	counter= 0
-// 		, 	start = new Date().getTime()
-// 		, 	end = 0;
-// 		console.log("waiting for ", timeout);
-// 	while (counter < timeout) {
-// 		end = new Date().getTime();
-// 		counter = end - start;
-// 	}
-// }
-
-function endGame(){
-	let headerElement = document.getElementById("headerBox");
-	headerElement.style.backgroundColor = "red";
-	headerElement.innerText = "GAME OVER";
-}
-
-// not finding the shortest way 
+gameStart();
