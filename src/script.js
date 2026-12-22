@@ -18,20 +18,24 @@ const restartButton = document.getElementById("startButton");
 const bestScoreElement = document.getElementById("bestScore");
 const scoreListElement = document.getElementById("scoreList");
 const scoreEmptyElement = document.getElementById("scoreEmpty");
-const clearScoresButton = document.getElementById("clearScores");
 
-// Local scoreboard: top scores live in this browser's localStorage, so they
-// survive refreshes on this device but don't sync anywhere else.
-const SCORE_STORAGE_KEY = "ballGame.scores.v1";
+// Global leaderboard in Supabase. The publishable key is meant for public
+// clients; row-level security only allows reading scores and adding new ones.
+const SUPABASE_URL = "https://svqdcmozwyowtvfsonii.supabase.co";
+const SUPABASE_KEY = "sb_publishable_mzj_CTeSa7-cNIISO6PilQ_M4HHGmX1";
 const MAX_SAVED_SCORES = 10;
+// Your personal best and player name stay on this device.
+const BEST_STORAGE_KEY = "ballGame.best.v1";
+const NAME_STORAGE_KEY = "ballGame.name.v1";
 
 let board = [];        // board[row][col] = color string | null
 let futureBalls = [];  // colors of the next balls to spawn
 let selected = null;   // { row, col } | null
 let score = 0;
 let gameOver = false;
-let scoreSaved = false;   // has the current game's score hit the scoreboard?
+let scoreSaved = false;   // has the current game's score been submitted?
 let latestScoreId = null; // id of the most recently saved entry, to highlight it
+let globalScores = null;  // null = still loading, [] = loaded (maybe empty)
 
 function randomColor() {
   return COLOR_LIST[Math.floor(Math.random() * COLOR_LIST.length)];
@@ -132,65 +136,108 @@ function calculateScore(ballCount) {
   return points;
 }
 
-function loadScores() {
+function loadBest() {
   try {
-    const raw = localStorage.getItem(SCORE_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((entry) => entry && Number.isFinite(entry.score) && entry.score > 0)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, MAX_SAVED_SCORES);
+    return Number(localStorage.getItem(BEST_STORAGE_KEY)) || 0;
   } catch {
-    return []; // storage unavailable (private mode, blocked, corrupt data)
+    return 0;
   }
 }
 
-function storeScores(scores) {
+function rememberBest() {
+  if (score <= loadBest()) return;
   try {
-    localStorage.setItem(SCORE_STORAGE_KEY, JSON.stringify(scores));
+    localStorage.setItem(BEST_STORAGE_KEY, String(score));
   } catch {
     // Best effort only — the game still works without storage.
   }
 }
 
-// Record the current game's score once, when it ends or is restarted.
-function saveCurrentScore() {
-  if (scoreSaved || score <= 0) return;
+async function fetchGlobalScores() {
+  try {
+    const response = await fetch(
+      `${SUPABASE_URL}/rest/v1/scores?select=id,name,score,created_at&order=score.desc&limit=${MAX_SAVED_SCORES}`,
+      { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } }
+    );
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const rows = await response.json();
+    globalScores = Array.isArray(rows) ? rows : [];
+  } catch {
+    globalScores = []; // offline or blocked — show the empty state, keep playing
+  }
+  renderScoreboard();
+}
+
+function qualifiesForLeaderboard() {
+  if (score <= 0) return false;
+  if (!globalScores || globalScores.length < MAX_SAVED_SCORES) return true;
+  return score > globalScores[globalScores.length - 1].score;
+}
+
+// On game over, offer to put the score on the global leaderboard.
+async function submitScore() {
+  if (scoreSaved || !qualifiesForLeaderboard()) return;
   scoreSaved = true;
-  const entry = { id: Date.now(), score, date: new Date().toISOString() };
-  const scores = [...loadScores(), entry]
-    .sort((a, b) => b.score - a.score)
-    .slice(0, MAX_SAVED_SCORES);
-  storeScores(scores);
-  latestScoreId = scores.some((s) => s.id === entry.id) ? entry.id : null;
+  let savedName = "";
+  try {
+    savedName = localStorage.getItem(NAME_STORAGE_KEY) || "";
+  } catch { /* ignore */ }
+  const name = window.prompt(
+    `Game over — you scored ${score}! Enter your name for the global leaderboard:`,
+    savedName
+  );
+  if (name === null) return; // cancelled — skip submitting
+  const cleanName = name.trim().slice(0, 20) || "Player";
+  try {
+    localStorage.setItem(NAME_STORAGE_KEY, cleanName);
+  } catch { /* ignore */ }
+  try {
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/scores`, {
+      method: "POST",
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${SUPABASE_KEY}`,
+        "Content-Type": "application/json",
+        Prefer: "return=representation",
+      },
+      body: JSON.stringify({ name: cleanName, score }),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const rows = await response.json();
+    if (Array.isArray(rows) && rows[0]) latestScoreId = rows[0].id;
+    setStatus(`Score saved to the global leaderboard as ${cleanName}.`);
+  } catch {
+    setStatus("Couldn't save your score — check your connection and try again next game.");
+  }
+  await fetchGlobalScores();
 }
 
 function renderScoreboard() {
-  const scores = loadScores();
-  const best = Math.max(score, scores.length > 0 ? scores[0].score : 0);
-  bestScoreElement.textContent = String(best);
+  bestScoreElement.textContent = String(Math.max(score, loadBest()));
 
   scoreListElement.innerHTML = "";
-  scores.forEach((entry) => {
+  (globalScores || []).forEach((entry) => {
     const item = document.createElement("li");
     if (entry.id === latestScoreId) item.className = "latest";
+    const who = document.createElement("span");
+    who.className = "scoreName";
+    who.textContent = entry.name || "Player";
     const value = document.createElement("span");
     value.className = "scoreValue";
     value.textContent = String(entry.score);
-    const when = document.createElement("span");
-    when.className = "scoreDate";
-    const date = new Date(entry.date);
-    when.textContent = Number.isNaN(date.getTime())
-      ? ""
-      : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-    item.append(value, when);
+    item.append(who, value);
     scoreListElement.appendChild(item);
   });
 
-  scoreEmptyElement.style.display = scores.length === 0 ? "" : "none";
-  clearScoresButton.style.display = scores.length === 0 ? "none" : "";
+  if (globalScores === null) {
+    scoreEmptyElement.textContent = "Loading scores\u2026";
+    scoreEmptyElement.style.display = "";
+  } else if (globalScores.length === 0) {
+    scoreEmptyElement.textContent = "No scores yet — finish a game to get on the board.";
+    scoreEmptyElement.style.display = "";
+  } else {
+    scoreEmptyElement.style.display = "none";
+  }
 }
 
 function render() {
@@ -242,12 +289,13 @@ function setStatus(message) {
 
 function endGame() {
   gameOver = true;
-  saveCurrentScore();
+  rememberBest();
   selected = null;
   headerElement.classList.add("gameOver");
   titleElement.textContent = "Game Over";
   setStatus(`No empty squares left. Final score: ${score}. Tap Restart to play again.`);
   render();
+  submitScore();
 }
 
 function onSquareClick(row, col) {
@@ -309,22 +357,13 @@ function gameStart() {
 }
 
 function restart() {
-  saveCurrentScore(); // restarting mid-game still records the score so far
+  rememberBest(); // personal best still counts if you restart mid-game
   gameStart();
 }
 
 restartButton.addEventListener("click", restart);
-clearScoresButton.addEventListener("click", () => {
-  if (!window.confirm("Clear all saved scores on this device?")) return;
-  try {
-    localStorage.removeItem(SCORE_STORAGE_KEY);
-  } catch {
-    // ignore — render below reflects whatever storage actually holds
-  }
-  latestScoreId = null;
-  renderScoreboard();
-});
 window.gameStart = gameStart;
 window.restart = restart;
 
 gameStart();
+fetchGlobalScores();

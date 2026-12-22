@@ -196,12 +196,18 @@ body {
   font-weight: 800;
 }
 
-.scoreList .scoreValue { font-weight: 700; }
+.scoreList .scoreName {
+  display: inline-block;
+  max-width: 65%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
 
-.scoreList .scoreDate {
+.scoreList .scoreValue {
   float: right;
-  font-size: 13px;
-  color: #8a757c;
+  font-weight: 700;
 }
 
 .scoreEmpty {
