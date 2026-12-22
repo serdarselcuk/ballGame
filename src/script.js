@@ -15,12 +15,23 @@ const statusElement = document.getElementById("status");
 const headerElement = document.getElementById("headerBox");
 const titleElement = document.getElementById("gameTitle");
 const restartButton = document.getElementById("startButton");
+const bestScoreElement = document.getElementById("bestScore");
+const scoreListElement = document.getElementById("scoreList");
+const scoreEmptyElement = document.getElementById("scoreEmpty");
+const clearScoresButton = document.getElementById("clearScores");
+
+// Local scoreboard: top scores live in this browser's localStorage, so they
+// survive refreshes on this device but don't sync anywhere else.
+const SCORE_STORAGE_KEY = "ballGame.scores.v1";
+const MAX_SAVED_SCORES = 10;
 
 let board = [];        // board[row][col] = color string | null
 let futureBalls = [];  // colors of the next balls to spawn
 let selected = null;   // { row, col } | null
 let score = 0;
 let gameOver = false;
+let scoreSaved = false;   // has the current game's score hit the scoreboard?
+let latestScoreId = null; // id of the most recently saved entry, to highlight it
 
 function randomColor() {
   return COLOR_LIST[Math.floor(Math.random() * COLOR_LIST.length)];
@@ -121,6 +132,67 @@ function calculateScore(ballCount) {
   return points;
 }
 
+function loadScores() {
+  try {
+    const raw = localStorage.getItem(SCORE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((entry) => entry && Number.isFinite(entry.score) && entry.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, MAX_SAVED_SCORES);
+  } catch {
+    return []; // storage unavailable (private mode, blocked, corrupt data)
+  }
+}
+
+function storeScores(scores) {
+  try {
+    localStorage.setItem(SCORE_STORAGE_KEY, JSON.stringify(scores));
+  } catch {
+    // Best effort only — the game still works without storage.
+  }
+}
+
+// Record the current game's score once, when it ends or is restarted.
+function saveCurrentScore() {
+  if (scoreSaved || score <= 0) return;
+  scoreSaved = true;
+  const entry = { id: Date.now(), score, date: new Date().toISOString() };
+  const scores = [...loadScores(), entry]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, MAX_SAVED_SCORES);
+  storeScores(scores);
+  latestScoreId = scores.some((s) => s.id === entry.id) ? entry.id : null;
+}
+
+function renderScoreboard() {
+  const scores = loadScores();
+  const best = Math.max(score, scores.length > 0 ? scores[0].score : 0);
+  bestScoreElement.textContent = String(best);
+
+  scoreListElement.innerHTML = "";
+  scores.forEach((entry) => {
+    const item = document.createElement("li");
+    if (entry.id === latestScoreId) item.className = "latest";
+    const value = document.createElement("span");
+    value.className = "scoreValue";
+    value.textContent = String(entry.score);
+    const when = document.createElement("span");
+    when.className = "scoreDate";
+    const date = new Date(entry.date);
+    when.textContent = Number.isNaN(date.getTime())
+      ? ""
+      : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    item.append(value, when);
+    scoreListElement.appendChild(item);
+  });
+
+  scoreEmptyElement.style.display = scores.length === 0 ? "" : "none";
+  clearScoresButton.style.display = scores.length === 0 ? "none" : "";
+}
+
 function render() {
   boardElement.innerHTML = "";
   for (let row = 0; row < SIZE; row++) {
@@ -161,6 +233,7 @@ function render() {
   });
 
   scoreElement.textContent = String(score);
+  renderScoreboard();
 }
 
 function setStatus(message) {
@@ -169,6 +242,7 @@ function setStatus(message) {
 
 function endGame() {
   gameOver = true;
+  saveCurrentScore();
   selected = null;
   headerElement.classList.add("gameOver");
   titleElement.textContent = "Game Over";
@@ -226,6 +300,7 @@ function gameStart() {
   selected = null;
   score = 0;
   gameOver = false;
+  scoreSaved = false;
   headerElement.classList.remove("gameOver");
   titleElement.textContent = "Ball Game";
   setStatus("");
@@ -234,10 +309,21 @@ function gameStart() {
 }
 
 function restart() {
+  saveCurrentScore(); // restarting mid-game still records the score so far
   gameStart();
 }
 
 restartButton.addEventListener("click", restart);
+clearScoresButton.addEventListener("click", () => {
+  if (!window.confirm("Clear all saved scores on this device?")) return;
+  try {
+    localStorage.removeItem(SCORE_STORAGE_KEY);
+  } catch {
+    // ignore — render below reflects whatever storage actually holds
+  }
+  latestScoreId = null;
+  renderScoreboard();
+});
 window.gameStart = gameStart;
 window.restart = restart;
 

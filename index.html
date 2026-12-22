@@ -27,6 +27,13 @@
         <div class="panelBox">
           <span class="panelLabel">Score</span>
           <div class="skoreBoard" id="scoreBoard">0</div>
+          <div class="bestScore">Best: <span id="bestScore">0</span></div>
+        </div>
+        <div class="panelBox scoreboardBox">
+          <span class="panelLabel">Top scores</span>
+          <ol class="scoreList" id="scoreList"></ol>
+          <p class="scoreEmpty" id="scoreEmpty">No scores yet — finish a game to get on the board.</p>
+          <button class="clearScores" id="clearScores" type="button">Clear scores</button>
         </div>
         <p class="howTo">Tap a ball, then tap an empty square it can reach. Line up 5 or more balls of the same color — across, down, or diagonally — to clear them.</p>
         <p class="status" id="status" role="status" aria-live="polite"></p>
